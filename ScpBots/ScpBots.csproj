@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Build: dotnet build ScpBots -c Release -p:SL_MANAGED="<servidor>\SCPSL_Data\Managed"
+    SL_MANAGED = pasta Managed do *SCP: Secret Laboratory Dedicated Server* (o cliente é IL2CPP e não serve).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ScpBots</AssemblyName>
+    <RootNamespace>ScpBots</RootNamespace>
+    <Nullable>disable</Nullable>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <SL_MANAGED Condition="'$(SL_MANAGED)' == ''">$(SL_REFERENCES)</SL_MANAGED>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp"><HintPath>$(SL_MANAGED)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(SL_MANAGED)\Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="LabApi"><HintPath>$(SL_MANAGED)\LabApi.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Mirror"><HintPath>$(SL_MANAGED)\Mirror.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NorthwoodLib"><HintPath>$(SL_MANAGED)\NorthwoodLib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Pooling"><HintPath>$(SL_MANAGED)\Pooling.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="CommandSystem.Core"><HintPath>$(SL_MANAGED)\CommandSystem.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(SL_MANAGED)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(SL_MANAGED)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(SL_MANAGED)\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>

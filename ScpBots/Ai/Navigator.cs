@@ -1,0 +1,463 @@
+using System.Collections.Generic;
+using System.Linq;
+using Interactables.Interobjects;
+using LabApi.Features.Wrappers;
+using MapGeneration;
+using PlayerRoles.FirstPersonControl;
+using RelativePositioning;
+using UnityEngine;
+
+namespace ScpBots.Ai
+{
+    /// <summary>
+    /// Navegação: caminho sala→sala (RoomGraph: salas vizinhas + elevadores), passando pelas portas que ligam as salas
+    /// e andando de elevador entre zonas. No trecho entre waypoints: anda reto com desvio por SphereCast,
+    /// abre portas e detecta travamento.
+    /// O movimento usa o próprio motor FPC do servidor: FpcMotor.ReceivedPosition recebe um ponto ~1 m à frente,
+    /// como se fosse o pacote de posição de um cliente; o CharacterController cuida de colisão, degraus e gravidade.
+    /// </summary>
+    public sealed class Navigator
+    {
+        private const float WaypointReach = 0.7f;
+        private const float StepAhead = 1.0f;
+        private const float DoorInteractRange = 2.4f;
+        private const float ElevatorTimeout = 45f;
+
+        private sealed class Segment
+        {
+            public Vector3 Point;
+            public Door Door;          // porta normal a abrir antes de passar
+            public RoomLink Elevator;  // viagem de elevador
+        }
+
+        private readonly BotController _bot;
+        private readonly List<Segment> _segments = new List<Segment>();
+        private readonly Dictionary<Door, float> _blockedDoors = new Dictionary<Door, float>();
+        private readonly Dictionary<ElevatorChamber, float> _blockedElevators = new Dictionary<ElevatorChamber, float>();
+        private int _index;
+
+        private Vector3 _progressAnchor;
+        private float _progressCheckAt;
+        private int _stuckCount;
+        private float _sidestepUntil;
+        private Vector3 _sidestepDir;
+        private float _nextDoorInteract;
+        private Door _doorTrying;
+        private int _doorTries;
+
+        private Segment _elevatorSegment;
+        private float _elevatorDeadline;
+        private float _nextElevatorPress;
+
+        public Navigator(BotController bot) => _bot = bot;
+
+        public bool HasPath => _index < _segments.Count;
+        public Vector3 Destination { get; private set; }
+        public bool Failed { get; private set; }
+
+        /// <summary>O bot está dentro (ou esperando) um elevador: não deve ser interrompido por loot/roam.</summary>
+        public bool UsingElevator => HasPath && _segments[_index].Elevator != null;
+
+        /// <summary>Direção em que o bot andou no último frame (para olhar para onde anda).</summary>
+        public Vector3 LastMoveDirection { get; private set; }
+
+        public void Clear()
+        {
+            _segments.Clear();
+            _index = 0;
+            Failed = false;
+            _stuckCount = 0;
+            _elevatorSegment = null;
+        }
+
+        public bool SetDestination(Vector3 destination)
+        {
+            Clear();
+            Destination = destination;
+
+            Room start = RoomAt(_bot.Position);
+            Room end = RoomAt(destination);
+            if (start != null && end != null && start != end)
+            {
+                List<RoomLink> route = RoomGraph.FindRoute(start, end, WeightFor, ElevatorAllowed);
+                if (route.Count == 0)
+                {
+                    Failed = true;
+                    return false;
+                }
+
+                foreach (RoomLink link in route)
+                {
+                    if (link.IsElevator)
+                    {
+                        _segments.Add(new Segment { Point = link.FromDoor.transform.position, Elevator = link });
+                        _segments.Add(new Segment { Point = link.ToDoor.transform.position });
+                    }
+                    else
+                    {
+                        Door door = SharedDoor(link.From, link.To);
+                        Vector3 wp = door != null ? door.Position : (link.From.Position + link.To.Position) * 0.5f;
+                        _segments.Add(new Segment { Point = wp, Door = door });
+                    }
+                }
+            }
+
+            _segments.Add(new Segment { Point = destination });
+            ResetProgress();
+            return true;
+        }
+
+        public bool Arrived(float tolerance = 1.2f) => !HasPath || Flat(Destination - _bot.Position).magnitude <= tolerance;
+
+        /// <summary>Segue o caminho. Retorna false quando não há caminho ou ele falhou.</summary>
+        public bool Tick(bool sprint)
+        {
+            if (!HasPath)
+            {
+                Stop();
+                return false;
+            }
+
+            Segment seg = _segments[_index];
+            if (seg.Elevator != null)
+                return TickElevator(seg, sprint);
+
+            Vector3 pos = _bot.Position;
+            if (Flat(seg.Point - pos).magnitude <= WaypointReach)
+            {
+                Advance();
+                if (!HasPath)
+                {
+                    Stop();
+                    return false;
+                }
+                seg = _segments[_index];
+                if (seg.Elevator != null)
+                    return TickElevator(seg, sprint);
+            }
+
+            // Porta fechada no caminho: tenta abrir (o jogo checa o cartão e os locks).
+            Door door = seg.Door;
+            if (door != null && !door.IsDestroyed && Flat(door.Position - pos).magnitude <= DoorInteractRange)
+            {
+                if (!door.IsOpened && !HandleClosedDoor(door))
+                    return Fail();
+                if (door.ExactState < 0.6f)
+                {
+                    // Espera a porta abrir; se nunca abrir, o detector de travamento desiste do caminho.
+                    _bot.LookAt(door.Position + Vector3.up, _bot.Profile.TurnSpeed);
+                    Stop();
+                    CheckStuck();
+                    return !Failed;
+                }
+            }
+
+            MoveTowards(seg.Point, sprint);
+            CheckStuck();
+            return !Failed;
+        }
+
+        // ---------------------------------------------------------------- elevador
+
+        /// <summary>
+        /// Chega na porta do andar, chama o elevador, entra até o meio da cabine, aperta o painel e espera chegar.
+        /// O jogo move os jogadores que estão dentro (OnWaypointMoved), então o bot só fica parado durante a viagem.
+        /// Desiste (e evita esse elevador por 60 s) se travado, se as portas estiverem trancadas ou após 45 s.
+        /// </summary>
+        private bool TickElevator(Segment seg, bool sprint)
+        {
+            RoomLink link = seg.Elevator;
+            ElevatorChamber chamber = link.Chamber;
+            if (chamber == null || link.FromDoor == null || link.ToDoor == null)
+                return Fail();
+
+            if (_elevatorSegment != seg)
+            {
+                _elevatorSegment = seg;
+                _elevatorDeadline = Time.time + ElevatorTimeout;
+            }
+            if (Time.time > _elevatorDeadline)
+                return FailElevator(chamber);
+
+            Vector3 pos = _bot.Position;
+            Utils.RelativeBounds bounds = chamber.WorldspaceBounds;
+            Vector3 center = bounds.Origin;
+
+            if (bounds.Contains(pos))
+            {
+                // Chegou no andar de destino: sai em direção à porta do andar.
+                if (chamber.IsReady && chamber.DestinationLevel == link.ToLevel)
+                {
+                    Advance();
+                    return Tick(sprint);
+                }
+
+                if (chamber.IsReady && Flat(center - pos).magnitude > 0.5f)
+                {
+                    MoveTowards(center, false); // entra até o meio para a porta não fechar no bot
+                    return true;
+                }
+
+                Stop();
+                if (chamber.IsReadyForUserInput && chamber.DestinationLevel != link.ToLevel)
+                    Press(chamber, link.ToLevel);
+                return true;
+            }
+
+            // Fora da cabine: vai até a porta do andar.
+            Vector3 doorPos = link.FromDoor.transform.position;
+            if (Flat(doorPos - pos).magnitude > 2.5f)
+            {
+                MoveTowards(doorPos, sprint);
+                CheckStuck();
+                return !Failed;
+            }
+
+            if (link.FromDoor.ActiveLocks != 0 && !(chamber.IsReady && chamber.DestinationLevel == link.FromLevel))
+                return FailElevator(chamber); // trancado (descontaminação, nuke, admin...)
+
+            if (chamber.IsReady && chamber.DestinationLevel == link.FromLevel)
+            {
+                MoveTowards(center, false);
+                CheckStuck();
+                return !Failed;
+            }
+
+            // Elevador em outro andar ou em movimento: chama e espera.
+            Stop();
+            _bot.LookAt(doorPos + Vector3.up, _bot.Profile.TurnSpeed);
+            if (chamber.IsReadyForUserInput && chamber.DestinationLevel != link.FromLevel)
+                Press(chamber, link.FromLevel);
+            ResetProgress();
+            return true;
+        }
+
+        private void Press(ElevatorChamber chamber, int level)
+        {
+            if (Time.time < _nextElevatorPress)
+                return;
+            _nextElevatorPress = Time.time + 1.5f;
+
+            if (chamber.NextLevel == level)
+            {
+                ElevatorPanel panel = ElevatorPanel.AllPanels.FirstOrDefault(p => p != null && p.AssignedChamber == chamber);
+                if (panel != null)
+                {
+                    // Mesmo caminho de um jogador apertando o botão: respeita locks e eventos do LabAPI.
+                    chamber.ServerInteract(_bot.Hub, panel.ColliderId);
+                    return;
+                }
+            }
+            if (chamber.DestinationDoor != null && chamber.DestinationDoor.ActiveLocks == 0)
+                chamber.ServerSetDestination(level, false);
+        }
+
+        private bool FailElevator(ElevatorChamber chamber)
+        {
+            if (chamber != null)
+                _blockedElevators[chamber] = Time.time + 60f;
+            return Fail();
+        }
+
+        private bool ElevatorAllowed(ElevatorChamber chamber)
+        {
+            if (_blockedElevators.TryGetValue(chamber, out float until) && Time.time < until)
+                return false;
+            return chamber.ActiveLocksAllDoors == 0;
+        }
+
+        // ---------------------------------------------------------------- movimento
+
+        /// <summary>Anda numa direção (combate: strafe, recuo, aproximação) sem caminho.</summary>
+        public void MoveDirection(Vector3 direction, bool sprint)
+        {
+            direction = Flat(direction);
+            if (direction.sqrMagnitude < 0.0001f)
+            {
+                Stop();
+                return;
+            }
+            Apply(Avoid(direction.normalized), sprint, 0f);
+        }
+
+        public void MoveTowards(Vector3 target, bool sprint)
+        {
+            Vector3 dir = Flat(target - _bot.Position);
+            if (dir.sqrMagnitude < 0.0004f)
+            {
+                Stop();
+                return;
+            }
+            if (Time.time < _sidestepUntil)
+                dir = _sidestepDir;
+            Apply(Avoid(dir.normalized), sprint, target.y - _bot.Position.y);
+        }
+
+        public void Stop()
+        {
+            FirstPersonMovementModule fpc = _bot.Fpc;
+            if (fpc == null)
+                return;
+            fpc.Motor.ReceivedPosition = new RelativePosition(fpc.Position);
+            LastMoveDirection = Vector3.zero;
+        }
+
+        private void Apply(Vector3 dir, bool sprint, float dy)
+        {
+            FirstPersonMovementModule fpc = _bot.Fpc;
+            if (fpc == null)
+                return;
+            fpc.CurrentMovementState = sprint ? PlayerMovementState.Sprinting : PlayerMovementState.Walking;
+            Vector3 pos = fpc.Position;
+            Vector3 goal = pos + dir * StepAhead;
+            goal.y = pos.y + Mathf.Clamp(dy, -0.5f, 0.5f);
+            fpc.Motor.ReceivedPosition = new RelativePosition(goal);
+            LastMoveDirection = dir;
+        }
+
+        private Vector3 Avoid(Vector3 dir)
+        {
+            if (IsFree(dir))
+                return dir;
+            float[] angles = { 35f, -35f, 70f, -70f, 110f, -110f };
+            foreach (float a in angles)
+            {
+                Vector3 d = Quaternion.Euler(0f, a, 0f) * dir;
+                if (IsFree(d))
+                    return d;
+            }
+            return dir;
+        }
+
+        private bool IsFree(Vector3 dir)
+        {
+            Vector3 origin = _bot.Position + Vector3.up * 0.2f;
+            return !Physics.SphereCast(origin, 0.3f, dir, out RaycastHit hit, 0.7f, FpcStateProcessor.Mask, QueryTriggerInteraction.Ignore)
+                   || Mathf.Abs(hit.normal.y) > 0.6f; // chão/rampa não conta como obstáculo
+        }
+
+        // ---------------------------------------------------------------- portas, travamento
+
+        private bool HandleClosedDoor(Door door)
+        {
+            if (_blockedDoors.TryGetValue(door, out float until) && Time.time < until)
+                return false;
+            if (!Plugin.Instance.Config.OpenDoors)
+                return false;
+
+            if (_doorTrying != door)
+            {
+                _doorTrying = door;
+                _doorTries = 0;
+            }
+
+            if (Time.time >= _nextDoorInteract)
+            {
+                _nextDoorInteract = Time.time + 1.2f;
+                _doorTries++;
+                if (_doorTries > 3)
+                {
+                    _blockedDoors[door] = Time.time + 45f;
+                    return false;
+                }
+                door.Base.ServerInteract(_bot.Hub, 0);
+            }
+            return true;
+        }
+
+        private void Advance()
+        {
+            _index++;
+            _doorTrying = null;
+            _doorTries = 0;
+            _elevatorSegment = null;
+            ResetProgress();
+        }
+
+        private bool Fail()
+        {
+            Failed = true;
+            _segments.Clear();
+            _index = 0;
+            _elevatorSegment = null;
+            Stop();
+            return false;
+        }
+
+        private void CheckStuck()
+        {
+            if (Time.time < _progressCheckAt)
+                return;
+
+            float moved = Flat(_bot.Position - _progressAnchor).magnitude;
+            if (moved < 0.35f)
+            {
+                _stuckCount++;
+                _bot.Jump();
+                Vector3 toward = HasPath ? Flat(_segments[_index].Point - _bot.Position).normalized : _bot.transform.forward;
+                _sidestepDir = Quaternion.Euler(0f, Random.value < 0.5f ? 90f : -90f, 0f) * toward;
+                _sidestepUntil = Time.time + 0.5f;
+                if (_stuckCount >= 4)
+                {
+                    _stuckCount = 0;
+                    Fail();
+                }
+            }
+            else
+            {
+                _stuckCount = 0;
+            }
+            ResetProgress();
+        }
+
+        private void ResetProgress()
+        {
+            _progressAnchor = _bot.Position;
+            _progressCheckAt = Time.time + 1.3f;
+        }
+
+        private int WeightFor(Room room)
+        {
+            foreach (KeyValuePair<Door, float> kv in _blockedDoors)
+            {
+                if (Time.time < kv.Value && kv.Key.Rooms.Contains(room))
+                    return 50;
+            }
+            return 1;
+        }
+
+        private static Door SharedDoor(Room a, Room b)
+        {
+            Door best = null;
+            foreach (Door door in a.Doors)
+            {
+                if (door.IsDestroyed)
+                    continue;
+                Room[] rooms = door.Rooms;
+                if (rooms != null && rooms.Contains(b))
+                {
+                    if (!(door is LabApi.Features.Wrappers.ElevatorDoor))
+                        return door;
+                    best = door;
+                }
+            }
+            return best;
+        }
+
+        public static Room RoomAt(Vector3 pos)
+        {
+            return Room.TryGetRoomAtPosition(pos, out Room room) ? room : null;
+        }
+
+        public static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+        public static bool IsRoamable(Room room)
+        {
+            if (room == null || room.IsDestroyed)
+                return false;
+            FacilityZone z = room.Zone;
+            return z == FacilityZone.LightContainment || z == FacilityZone.HeavyContainment
+                || z == FacilityZone.Entrance || z == FacilityZone.Surface;
+        }
+    }
+}
