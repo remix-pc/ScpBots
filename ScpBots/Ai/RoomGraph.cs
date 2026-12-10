@@ -128,6 +128,50 @@ namespace ScpBots.Ai
             return map;
         }
 
+        /// <summary>
+        /// Elevador com os dois andares na MESMA sala (contenção do SCP-049/173, Nuke, sala de servidores): o grafo de
+        /// salas não o enxerga como ligação, então o caminho pede o elevador quando precisa trocar de altura dentro da sala.
+        /// Retorna a viagem do andar na altura fromY para o andar na altura toY, ou null.
+        /// </summary>
+        public static RoomLink InRoomElevator(Room room, Vector3 near, float toY, System.Func<ElevatorChamber, bool> allowed)
+        {
+            float fromY = near.y;
+            foreach (ElevatorChamber chamber in ElevatorChamber.AllChambers)
+            {
+                if (chamber == null || !allowed(chamber))
+                    continue;
+                List<ElevatorDoor> doors = chamber.FloorDoors.ToList();
+                int from = -1, to = -1;
+                float bestFrom = 2.5f, bestTo = 2.5f;
+                for (int i = 0; i < doors.Count; i++)
+                {
+                    // Sem sala conhecida (andar que o mapa não marca como sala): aceita elevador a até 30 m.
+                    if (doors[i] == null || (room != null ? RoomOf(doors[i]) != room : Vector3.Distance(doors[i].transform.position, near) > 30f))
+                        continue;
+                    float y = doors[i].transform.position.y;
+                    if (Mathf.Abs(y - fromY) < bestFrom)
+                    {
+                        bestFrom = Mathf.Abs(y - fromY);
+                        from = i;
+                    }
+                    if (Mathf.Abs(y - toY) < bestTo)
+                    {
+                        bestTo = Mathf.Abs(y - toY);
+                        to = i;
+                    }
+                }
+                if (from >= 0 && to >= 0 && from != to)
+                {
+                    return new RoomLink
+                    {
+                        From = room, To = room, Chamber = chamber,
+                        FromDoor = doors[from], ToDoor = doors[to], FromLevel = from, ToLevel = to,
+                    };
+                }
+            }
+            return null;
+        }
+
         public static Room RoomOf(ElevatorDoor door)
         {
             if (door == null)

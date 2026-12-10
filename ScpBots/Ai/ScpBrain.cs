@@ -19,6 +19,7 @@ namespace ScpBots.Ai
         private RoleTypeId _aiRole = RoleTypeId.None;
         private string _mode = "";
         private Vector3 _searchGoal;
+        private float _nextFailLog;
 
         public ScpBrain(BotController bot) => _bot = bot;
 
@@ -87,7 +88,14 @@ namespace ScpBots.Ai
 
             SetMode("Hunt", null);
             if (!_bot.Navigator.HasPath || _bot.Navigator.Failed)
+            {
+                if (_bot.Navigator.Failed && Time.time >= _nextFailLog)
+                {
+                    _nextFailLog = Time.time + 5f;
+                    _bot.DebugLog($"[{_aiRole}] caminho falhou: {_bot.Navigator.FailReason ?? "sem rota"} (sala: {Navigator.RoomAt(_bot.Position)?.Name.ToString() ?? "nenhuma"})");
+                }
                 _bot.PickRoamDestination();
+            }
             _bot.Navigator.Tick(_ai.SprintWhileHunting);
             _bot.LookAlongMovement();
         }

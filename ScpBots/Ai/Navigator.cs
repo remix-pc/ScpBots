@@ -106,8 +106,41 @@ namespace ScpBots.Ai
             }
 
             _segments.Add(new Segment { Point = destination });
+            InsertInRoomElevators();
             ResetProgress();
             return true;
+        }
+
+        /// <summary>
+        /// Onde o próximo ponto fica em outra altura dentro da mesma sala (ex.: contenção do 049/173, que tem um
+        /// elevador interno), põe a viagem desse elevador antes. Sem isso o bot andava reto contra a parede.
+        /// </summary>
+        private void InsertInRoomElevators()
+        {
+            Vector3 prev = _bot.Position;
+            for (int i = 0; i < _segments.Count; i++)
+            {
+                Segment seg = _segments[i];
+                if (seg.Elevator != null)
+                {
+                    prev = seg.Elevator.ToDoor.transform.position;
+                    i++; // o ponto seguinte é a saída do elevador
+                    continue;
+                }
+                if (Mathf.Abs(seg.Point.y - prev.y) > 2.5f)
+                {
+                    RoomLink lift = RoomGraph.InRoomElevator(RoomAt(prev), prev, seg.Point.y, ElevatorAllowed);
+                    if (lift != null)
+                    {
+                        _segments.Insert(i, new Segment { Point = lift.FromDoor.transform.position, Elevator = lift });
+                        _segments.Insert(i + 1, new Segment { Point = lift.ToDoor.transform.position });
+                        prev = lift.ToDoor.transform.position;
+                        i++;
+                        continue;
+                    }
+                }
+                prev = seg.Point;
+            }
         }
 
         public bool Arrived(float tolerance = 1.2f) => !HasPath || Flat(Destination - _bot.Position).magnitude <= tolerance;

@@ -76,7 +76,7 @@ Não precisa de EXILED nem de outras dependências.
 No console deve aparecer:
 
 ```
-ScpBots 1.1.0 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
+ScpBots 1.1.1 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
 ```
 
 ---
@@ -268,7 +268,7 @@ Desistem se alguém pegar o cartão, se a rota falhar ou se demorar demais. Só 
   - Faltando `lcz_evacuate_seconds` (150 s), largam loot, cura e patrulha e vão para o elevador de checkpoint mais próximo. Só lutam se um inimigo aparecer e estiverem armados.
   - Faltando `lcz_panic_seconds` (45 s), ignoram inimigos e só correm.
   - Fora da LCZ, não voltam para ela.
-- **Elevadores (LCZ↔HCZ, HCZ↔Entrance, portões↔Surface):** chamam o elevador, entram até o meio da cabine, apertam o painel e saem no andar certo. Em geral patrulham a zona atual, mas às vezes trocam de zona.
+- **Elevadores (LCZ↔HCZ, HCZ↔Entrance, portões↔Surface):** chamam o elevador, entram até o meio da cabine, apertam o painel e saem no andar certo. Em geral patrulham a zona atual, mas às vezes trocam de zona. Também usam elevadores internos de uma sala, como o da contenção do SCP-049/173, quando o próximo ponto fica em outro andar.
 
 ---
 
