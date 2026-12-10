@@ -29,8 +29,11 @@ namespace ScpBots
             "Diego", "Rodrigo", "Vinicius", "Gustavo", "Renata", "Patricia", "Eduardo", "Caio",
         };
 
-        [Description("Se um bot for sorteado como SCP no início do round, vira Class-D (bots só jogam de humano).")]
-        public bool ReplaceScpWithClassD { get; set; } = true;
+        [Description("Bots podem ser SCP (sorteio do round, zumbi do SCP-049): caçam humanos e usam as habilidades. SCP-079 vira outro SCP com corpo.")]
+        public bool PlayAsScp { get; set; } = true;
+
+        [Description("Se um bot for sorteado como SCP no início do round, vira Class-D. Só vale com play_as_scp: false.")]
+        public bool ReplaceScpWithClassD { get; set; } = false;
 
         [Description("Bots pegam itens do chão.")]
         public bool AllowLooting { get; set; } = true;

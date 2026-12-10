@@ -2,7 +2,7 @@
 
 **Bots no estilo Counter-Strike para SCP: Secret Laboratory**, feitos como plugin [LabAPI](https://github.com/northwood-studios/LabAPI).
 
-Os bots são os **dummies nativos** do jogo (14.1+), controlados por uma IA que roda no servidor. Eles entram como jogadores normais, jogam só de humano, nunca atacam aliados, caçam SCPs, pegam itens, usam quase todos os itens especiais do jogo, fogem da descontaminação, escapam pelos portões e algemam inimigos.
+Os bots são os **dummies nativos** do jogo (14.1+), controlados por uma IA que roda no servidor. Eles entram como jogadores normais, jogam de humano ou de SCP, nunca atacam aliados, caçam SCPs (ou humanos, quando são SCP), pegam itens, usam quase todos os itens especiais do jogo, fogem da descontaminação, escapam pelos portões e algemam inimigos.
 
 > [!WARNING]
 > O plugin foi compilado contra a versão atual do servidor dedicado, mas **ainda não foi testado num servidor rodando**. Use em servidor de teste primeiro e abra uma issue se algo não funcionar.
@@ -19,6 +19,7 @@ Os bots são os **dummies nativos** do jogo (14.1+), controlados por uma IA que 
 - [Dificuldades](#dificuldades)
 - [Comportamento dos bots](#comportamento-dos-bots)
   - [Times e regras](#times-e-regras)
+  - [Bots SCP](#bots-scp)
   - [Combate](#combate)
   - [Armas especiais](#armas-especiais)
   - [Granadas e arremessáveis](#granadas-e-arremessáveis)
@@ -38,7 +39,7 @@ Os bots são os **dummies nativos** do jogo (14.1+), controlados por uma IA que 
 ## Destaques
 
 - 🎮 **Comandos estilo CS:** `bot_add`, `bot_kick`, `bot_quota`, `bot_difficulty`, `bot_list`.
-- 🧑‍🔬 **Só jogam de humano:** Class-D, Cientista, Guarda, MTF e Chaos. Se o sorteio der SCP, o bot vira Class-D.
+- 🧑‍🔬 **Jogam de humano ou de SCP:** Class-D, Cientista, Guarda, MTF e Chaos, ou SCP-173, 049, 049-2, 096, 106, 939 e 3114, perseguindo humanos e usando as habilidades.
 - 🤝 **Nunca atacam aliados**, mesmo com friendly fire ligado: seguram o tiro se houver aliado na linha.
 - 🎯 **Quatro dificuldades** (easy → expert) com tempo de reação, erro de mira, velocidade de giro e campo de visão diferentes.
 - 🔫 **Usam o arsenal inteiro:** armas de fogo, Micro-HID, Jailbird, Particle Disruptor, SCP-127, granadas HE e flash, SCP-018.
@@ -75,7 +76,7 @@ Não precisa de EXILED nem de outras dependências.
 No console deve aparecer:
 
 ```
-ScpBots 1.0.2 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
+ScpBots 1.1.0 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
 ```
 
 ---
@@ -130,13 +131,32 @@ A dificuldade também muda a chance de usar granadas e a investida do Jailbird (
 ### Times e regras
 
 - **Entram como jogadores normais.** O jogo sorteia as classes no início do round e coloca os bots nas ondas de respawn MTF/Chaos. Nada disso é forçado pelo plugin.
-- **Só jogam de humano.** Se o sorteio der SCP para um bot, ele vira Class-D. Se for reanimado pelo SCP-049, vira espectador.
+- **Jogam o papel que o sorteio der**, humano ou SCP (veja [Bots SCP](#bots-scp)). Com `play_as_scp: false`, só jogam de humano: SCP vira Class-D e zumbi vira espectador.
 - **Times do jogo:**
   - Cientista, Guarda e MTF formam um lado.
   - Class-D e Chaos formam o outro.
   - SCPs são inimigos de todos os humanos.
 - **Nunca atacam aliados.** Mesmo com friendly fire ligado, o bot segura o tiro se houver aliado (ou neutro, ou prisioneiro) na linha de tiro.
 - **Nunca atiram em prisioneiros** (inimigos já algemados).
+
+### Bots SCP
+
+Com `play_as_scp: true` (padrão), o sorteio do round pode dar SCP a um bot, como a qualquer jogador. Bots SCP caçam todos os humanos (dos dois lados, inclusive algemados) e usam as habilidades pelo emulador de teclas dos dummies, então o jogo valida cooldowns, distâncias e eventos como para um jogador.
+
+- **Caçar:** patrulham as salas correndo (173, 049-2, 939) ou andando.
+- **Perseguir:** ao ver um humano, correm atrás dele (reto se o veem, pelo caminho de salas se não). Ao perdê-lo de vista, vão até a última posição vista por mais tempo que um bot humano.
+- **SCP-079** (sem corpo) vira um SCP com corpo que ninguém esteja usando (173, 106, 049, 096, 939 ou 3114); se todos estiverem em jogo, vira Class-D.
+- **Bot morto e reanimado pelo SCP-049** vira zumbi e joga.
+
+| SCP | O que o bot faz |
+|---|---|
+| **SCP-173** | Anda quando ninguém olha (o jogo trava o movimento). Quebra o pescoço a ~1,5 m com o alvo na mira. Observado e com o alvo a até ~8 m, faz **blink** mirando nos pés do alvo (mata se cair em cima). Com 2+ observadores, liga o **Breakneck** para blinks mais longos. |
+| **SCP-049** | Toca o alvo a ~1,7 m. Usa o **Sense** em humano visto a 4–20 m. Sem alvo, vai até corpos humanos recentes (até 16 s, 30 m) e **reanima**, criando zumbis. |
+| **SCP-049-2** | Persegue correndo e ataca de perto. Sem alvo e ferido, **come** um corpo humano perto para recuperar vida. |
+| **SCP-096** | Calmo, só anda (fica furioso pelo próprio jogo quando alguém olha o rosto). Furioso, persegue só os alvos dele, sabendo onde estão mesmo sem ver, com **Charge** em linha reta a 4–12 m e ataque de perto. |
+| **SCP-106** | Ataca de perto (leva para a Pocket Dimension). Usa o **Stalk** para chegar afundado em alvo a 18 m ou mais e para fugir com menos de 30% de vida; sobe perto do alvo ou quando a vida volta. |
+| **SCP-939** | Garra de perto. **Investida** focado, com o alvo a 4–9 m e caminho livre. **Nuvem amnésica** ao achar 2+ humanos a até 10 m (no máximo a cada 30 s). |
+| **SCP-3114** | Tapa de perto. **Estrangula** humano sozinho (ninguém a 8 m) que está de costas. |
 
 ### Combate
 
@@ -263,7 +283,8 @@ Arquivo: `LabAPI/configs/<porta>/ScpBots/config.yml`. Todas as chaves `use_*` v�
 | `default_difficulty` | `Normal` | Dificuldade dos bots novos. |
 | `name_tag` | `[BOT] ` | Prefixo do nome. |
 | `names` | lista | Nomes sorteados. |
-| `replace_scp_with_class_d` | `true` | Bot sorteado SCP vira Class-D. |
+| `play_as_scp` | `true` | Bots podem ser SCP (sorteio e zumbi do 049), caçam humanos e usam as habilidades. SCP-079 vira outro SCP. |
+| `replace_scp_with_class_d` | `false` | Só com `play_as_scp: false`: bot sorteado SCP vira Class-D. |
 | `allow_looting` | `true` | Bots pegam itens do chão. |
 | `loot_radius` | `14` | Distância máxima (m) para buscar um item. |
 | `open_doors` | `true` | Bots abrem portas. |
@@ -299,6 +320,9 @@ Arquivo: `LabAPI/configs/<porta>/ScpBots/config.yml`. Todas as chaves `use_*` v�
 Cada bot é um dummy nativo (`DummyUtils.SpawnDummy`) com um `BotController` que roda uma máquina de estados:
 
 ```
+Bot SCP:   Hunt ⇄ Chase ⇄ Search · Special (reanimar, comer corpo)
+
+Bot humano:
 Idle → Roam ⇄ Loot / Candy / Upgrade914
           ↓ inimigo visto
        Engage ⇄ Chase
@@ -326,6 +350,7 @@ Idle → Roam ⇄ Loot / Candy / Upgrade914
 | `Ai/Looting.cs` | Escolha e coleta de itens |
 | `Ai/Detaining.cs` | Algemar e escoltar |
 | `Ai/Scp914Use.cs` | SCP-914 |
+| `Ai/ScpBrain.cs`, `Ai/Scp/*.cs` | Bots SCP: caçar, perseguir e a IA de cada SCP |
 
 A API do jogo usada em cada ponto está documentada em [docs/api-dummies.md](docs/api-dummies.md).
 
@@ -359,6 +384,7 @@ A DLL sai em `ScpBots\bin\Release\net48\ScpBots.dll`. Também dá para definir a
 - **SCP-244:** os bots não desviam da névoa.
 - **SCP-1576:** não foi verificado se os jogadores próximos ouvem a transmissão iniciada por um bot.
 - **SCP-914:** não foi verificado se a posição do painel deixa o bot chegar perto do botão sem travar.
+- **Bots SCP:** é a parte mais nova e menos testada. Habilidades que dependem de mira (blink do 173, investida do 939, Sense do 049) podem errar mais que um jogador. Não usam o Hunter's Atlas do 106, não arrombam portões de propósito com o 096, e o 173 só se aproxima quando ninguém olha. SCPs sem cartão desviam de portas com permissão.
 
 ---
 

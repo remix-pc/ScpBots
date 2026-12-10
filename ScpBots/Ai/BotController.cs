@@ -84,6 +84,7 @@ namespace ScpBots.Ai
         public Consumables Consumables { get; private set; }
         public Candy Candy { get; private set; }
         public Scp914Use Scp914 { get; private set; }
+        public ScpBrain ScpBrain { get; private set; }
 
         public FirstPersonMovementModule Fpc => Hub != null && Hub.roleManager.CurrentRole is IFpcRole fpc ? fpc.FpcModule : null;
         public Vector3 Position => Fpc?.Position ?? transform.position;
@@ -102,6 +103,7 @@ namespace ScpBots.Ai
             Consumables = new Consumables(this);
             Candy = new Candy(this);
             Scp914 = new Scp914Use(this);
+            ScpBrain = new ScpBrain(this);
             SetDifficulty(difficulty);
         }
 
@@ -151,6 +153,14 @@ namespace ScpBots.Ai
 
             Perception.Update();
 
+            // Bot SCP: cérebro próprio (caçar, perseguir, habilidades). Nada de loot, cura, fuga ou granadas.
+            if (Hub.GetTeam() == Team.SCPs)
+            {
+                State = BotState.Idle;
+                ScpBrain.Tick();
+                return;
+            }
+
             if (Time.time >= _nextDecide)
             {
                 _nextDecide = Time.time + DecideInterval;
@@ -173,6 +183,7 @@ namespace ScpBots.Ai
             Combat.StopDisruptor();
             Candy.Reset();
             Scp914.Reset();
+            ScpBrain.Reset();
             _healSerial = 0;
             _recentRooms.Clear();
             State = BotState.Idle;
@@ -274,6 +285,13 @@ namespace ScpBots.Ai
                 default:
                     return "";
             }
+        }
+
+        /// <summary>Log de debug com o nome do bot (só com debug: true).</summary>
+        public void DebugLog(string message)
+        {
+            if (Plugin.Instance.Config.Debug)
+                Logger.Debug($"ScpBots: {Hub.nicknameSync.MyNick} {message}", true);
         }
 
         private void Enter(BotState next, string why = null)
@@ -454,7 +472,7 @@ namespace ScpBots.Ai
             }
         }
 
-        private void PickRoamDestination()
+        public void PickRoamDestination()
         {
             Room here = Navigator.RoomAt(Position);
             if (here != null)
@@ -897,7 +915,7 @@ namespace ScpBots.Ai
             ml.CurrentVertical = Mathf.MoveTowards(ml.CurrentVertical, pitch, step);
         }
 
-        private void LookAlongMovement()
+        public void LookAlongMovement()
         {
             Vector3 dir = Navigator.LastMoveDirection;
             if (dir.sqrMagnitude < 0.01f)

@@ -43,6 +43,9 @@ namespace ScpBots.Ai
 
         public void Forget() => Reset();
 
+        /// <summary>Bot jogando de SCP: algemados também são alvo.</summary>
+        private bool IsScpBot => _bot.Hub.GetTeam() == PlayerRoles.Team.SCPs;
+
         public void NotifyAttacked(ReferenceHub attacker)
         {
             if (!Teams.IsEnemy(_bot.Hub, attacker))
@@ -61,7 +64,7 @@ namespace ScpBots.Ai
 
         public void Update()
         {
-            if (Target != null && (!Target.IsAlive() || !Teams.IsEnemy(_bot.Hub, Target) || Target.inventory.IsDisarmed()))
+            if (Target != null && (!Target.IsAlive() || !Teams.IsEnemy(_bot.Hub, Target) || (Target.inventory.IsDisarmed() && !IsScpBot)))
                 Reset();
 
             if (Time.time < _nextScan)
@@ -77,7 +80,7 @@ namespace ScpBots.Ai
             float bestScore = float.MaxValue;
             foreach (ReferenceHub other in ReferenceHub.AllHubs)
             {
-                if (!Teams.IsEnemy(_bot.Hub, other) || other.inventory.IsDisarmed()) // prisioneiro não é alvo
+                if (!Teams.IsEnemy(_bot.Hub, other) || (other.inventory.IsDisarmed() && !IsScpBot)) // prisioneiro não é alvo (para SCP, é)
                     continue;
                 if (!(other.roleManager.CurrentRole is IFpcRole))
                     continue;

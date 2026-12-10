@@ -35,5 +35,34 @@ namespace ScpBots.Ai
             }
             return false;
         }
+
+        /// <summary>
+        /// Habilidade de SCP: cada subrotina (KeySubroutine) aparece como categoria com o nome da classe
+        /// (ex.: "Scp173SnapAbility"), com ações "Shoot->Click", "Zoom->Hold", "Zoom->Release"...
+        /// As ações só aparecem enquanto a subrotina escuta a tecla (DummyKeyEmulator.AnyListeners).
+        /// </summary>
+        public static bool InvokeRoleAction(ReferenceHub hub, string subroutine, string actionName)
+        {
+            if (hub == null || !hub.IsDummy)
+                return false;
+
+            List<DummyAction> actions = DummyActionCollector.ServerGetActions(hub);
+            bool inCategory = false;
+            for (int i = 0; i < actions.Count; i++)
+            {
+                DummyAction a = actions[i];
+                if (a.Action == null)
+                {
+                    inCategory = a.Name == subroutine;
+                    continue;
+                }
+                if (inCategory && a.Name == actionName)
+                {
+                    a.Action();
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

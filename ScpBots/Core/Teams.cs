@@ -9,11 +9,11 @@ namespace ScpBots.Core
     /// </summary>
     public static class Teams
     {
-        /// <summary>O bot só luta se for humano de um dos dois lados.</summary>
+        /// <summary>O bot luta se for humano de um dos dois lados ou SCP (com play_as_scp).</summary>
         public static bool IsCombatant(ReferenceHub hub)
         {
             Faction f = hub.GetFaction();
-            return f == Faction.FoundationStaff || f == Faction.FoundationEnemy;
+            return f == Faction.FoundationStaff || f == Faction.FoundationEnemy || (f == Faction.SCP && Plugin.Instance.Config.PlayAsScp);
         }
 
         public static bool IsEnemy(ReferenceHub bot, ReferenceHub other)
@@ -25,6 +25,11 @@ namespace ScpBots.Core
 
             Faction mine = bot.GetFaction();
             Faction theirs = other.GetFaction();
+
+            // Bot SCP: caça qualquer humano dos dois lados. Tutorial, Flamingos e outros SCPs ficam de fora.
+            if (mine == Faction.SCP)
+                return theirs == Faction.FoundationStaff || theirs == Faction.FoundationEnemy;
+
             if (mine != Faction.FoundationStaff && mine != Faction.FoundationEnemy)
                 return false;
 
