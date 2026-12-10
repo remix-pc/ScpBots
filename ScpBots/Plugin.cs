@@ -21,7 +21,7 @@ namespace ScpBots
         public override string Name => "ScpBots";
         public override string Description => "Bots estilo CS: bot_add, bot_kick, bot_quota, bot_difficulty.";
         public override string Author => "scp-bot";
-        public override Version Version => new Version(1, 1, 2);
+        public override Version Version => new Version(1, 1, 3);
         public override Version RequiredApiVersion => new Version(LabApiProperties.CompiledVersion);
 
         public override void Enable()

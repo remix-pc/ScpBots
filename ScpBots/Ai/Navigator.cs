@@ -31,6 +31,7 @@ namespace ScpBots.Ai
             public Vector3 Point;
             public Door Door;          // porta normal a abrir antes de passar
             public RoomLink Elevator;  // viagem de elevador
+            public Room Via;           // sala atravessada para chegar a este ponto
         }
 
         private readonly BotController _bot;
@@ -93,22 +94,61 @@ namespace ScpBots.Ai
                 {
                     if (link.IsElevator)
                     {
-                        _segments.Add(new Segment { Point = link.FromDoor.transform.position, Elevator = link });
+                        _segments.Add(new Segment { Point = link.FromDoor.transform.position, Elevator = link, Via = link.From });
                         _segments.Add(new Segment { Point = link.ToDoor.transform.position });
                     }
                     else
                     {
                         Door door = SharedDoor(link.From, link.To);
                         Vector3 wp = door != null ? door.Position : (link.From.Position + link.To.Position) * 0.5f;
-                        _segments.Add(new Segment { Point = wp, Door = door });
+                        _segments.Add(new Segment { Point = wp, Door = door, Via = link.From });
                     }
                 }
             }
 
-            _segments.Add(new Segment { Point = destination });
+            _segments.Add(new Segment { Point = destination, Via = end ?? start });
             InsertInRoomElevators();
+            InsertRoomCenters();
             ResetProgress();
             return true;
+        }
+
+        private static readonly CachedLayerMask WallMask = new CachedLayerMask("Default");
+
+        /// <summary>
+        /// O caminho liga porta a porta em linha reta. Em sala de curva, T ou com obstáculo, essa reta atravessa a
+        /// parede e o bot ficava empurrando a quina até desistir ("não sabem andar"). Quando a reta até o próximo
+        /// ponto bate em parede, passa pelo centro da sala antes.
+        /// </summary>
+        private void InsertRoomCenters()
+        {
+            Vector3 prev = _bot.Position;
+            for (int i = 0; i < _segments.Count; i++)
+            {
+                Segment seg = _segments[i];
+                Room via = seg.Via;
+                if (seg.Elevator == null && via != null && !via.IsDestroyed && Mathf.Abs(seg.Point.y - prev.y) < 2.5f
+                    && WallBetween(prev, seg.Point))
+                {
+                    Vector3 center = via.Position;
+                    center.y = prev.y;
+                    if (Flat(center - prev).magnitude > 1f && Flat(center - seg.Point).magnitude > 1f)
+                    {
+                        _segments.Insert(i, new Segment { Point = center, Via = via });
+                        prev = center;
+                        i++;
+                    }
+                }
+                prev = seg.Elevator != null ? seg.Elevator.ToDoor.transform.position : seg.Point;
+                if (seg.Elevator != null)
+                    i++; // o ponto seguinte é a saída do elevador
+            }
+        }
+
+        private static bool WallBetween(Vector3 a, Vector3 b)
+        {
+            Vector3 up = Vector3.up * 0.6f;
+            return Physics.Linecast(a + up, b + up, WallMask, QueryTriggerInteraction.Ignore);
         }
 
         /// <summary>
