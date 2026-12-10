@@ -140,7 +140,11 @@ namespace ScpBots.Ai
             }
 
             // Porta fechada no caminho: tenta abrir (o jogo checa o cartão e os locks).
+            // Além da porta entre as salas do trecho, vale qualquer porta fechada logo à frente: checkpoints e portões
+            // ficam DENTRO de uma sala (não ligam duas salas), então nunca entravam no trecho e o bot travava neles.
             Door door = seg.Door;
+            if (door == null || door.IsDestroyed || door.IsOpened || Flat(door.Position - pos).magnitude > DoorInteractRange)
+                door = DoorAhead(pos, seg.Point) ?? door;
             if (door != null && !door.IsDestroyed && Flat(door.Position - pos).magnitude <= DoorInteractRange)
             {
                 if (!door.IsOpened && !HandleClosedDoor(door))
@@ -422,7 +426,7 @@ namespace ScpBots.Ai
             return null;
         }
 
-        private static readonly HashSet<DoorVariant> _subDoors = new HashSet<DoorVariant>();
+        private static readonly Dictionary<DoorVariant, CheckpointDoor> _subDoors = new Dictionary<DoorVariant, CheckpointDoor>();
         private static int _subDoorsSource = -1;
 
         /// <summary>
@@ -439,11 +443,50 @@ namespace ScpBots.Ai
                     if (d is CheckpointDoor cp && cp.SubDoors != null)
                         foreach (DoorVariant sub in cp.SubDoors)
                             if (sub != null)
-                                _subDoors.Add(sub);
+                                _subDoors[sub] = cp;
                 }
                 _subDoorsSource = DoorVariant.AllDoors.Count;
             }
-            return _subDoors.Contains(dv);
+            return _subDoors.ContainsKey(dv);
+        }
+
+        /// <summary>
+        /// Porta fechada logo à frente do bot (até DoorInteractRange, na direção do próximo ponto), de qualquer tipo
+        /// menos elevador. Folha de checkpoint vira o próprio checkpoint.
+        /// </summary>
+        private Door DoorAhead(Vector3 pos, Vector3 toward)
+        {
+            Vector3 dir = Flat(toward - pos);
+            if (dir.sqrMagnitude < 0.01f)
+                return null;
+            dir.Normalize();
+            Room here = RoomAt(pos);
+            IEnumerable<Door> doors = here != null ? here.Doors : Door.List;
+
+            Door best = null;
+            float bestDist = DoorInteractRange;
+            foreach (Door d in doors)
+            {
+                if (d == null || d.Base == null || d.IsDestroyed || d is LabApi.Features.Wrappers.ElevatorDoor)
+                    continue;
+                Door target = d;
+                IsCheckpointSubDoor(d.Base); // garante o cache
+                if (_subDoors.TryGetValue(d.Base, out CheckpointDoor parent))
+                    target = Door.Get(parent) ?? d;
+                if (target.IsOpened)
+                    continue;
+                Vector3 to = Flat(d.Position - pos);
+                float dist = to.magnitude;
+                if (dist > bestDist || Mathf.Abs(d.Position.y - pos.y) > 2.5f)
+                    continue;
+                float along = Vector3.Dot(to, dir);
+                float lateral = (to - dir * along).magnitude;
+                if (dist > 1.2f && (along < 0.3f || lateral > 1.3f))
+                    continue; // não está na linha do caminho (porta lateral por onde só passa)
+                best = target;
+                bestDist = dist;
+            }
+            return best;
         }
 
         private void Advance()
