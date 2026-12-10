@@ -109,12 +109,12 @@ namespace ScpBots.Ai
         {
             if (!CanTakeFrom(_target))
             {
-                Done(60f);
+                Done(60f, _target != null && UsesAt(_target) >= Scp330Interobject.MaxAmountPerLife ? "pegou o limite seguro" : "saco cheio ou pote sumiu");
                 return false;
             }
             if (Time.time > _giveUpAt)
             {
-                Done(120f);
+                Done(120f, "demorou demais");
                 return false;
             }
 
@@ -130,7 +130,7 @@ namespace ScpBots.Ai
                     {
                         if (_bot.Navigator.Failed || !_bot.Navigator.SetDestination(bowlPos))
                         {
-                            Done(120f);
+                            Done(120f, "rota falhou: " + (_bot.Navigator.FailReason ?? "sem caminho"));
                             return false;
                         }
                     }
@@ -150,8 +150,11 @@ namespace ScpBots.Ai
             return true;
         }
 
-        private void Done(float retry)
+        public string LastResult { get; private set; }
+
+        private void Done(float retry, string result)
         {
+            LastResult = result;
             _retryAt = Time.time + retry;
             _target = null;
             _bot.Navigator.Clear();

@@ -256,7 +256,27 @@ namespace ScpBots.Ai
                 Enter(next);
         }
 
-        private void Enter(BotState next)
+        /// <summary>Motivo resumido de uma troca decidida no Decide (só para o log de debug).</summary>
+        private string DecideWhy(BotState next)
+        {
+            switch (next)
+            {
+                case BotState.Engage:
+                case BotState.Detain:
+                case BotState.Flee when Perception.TargetVisible:
+                    return Perception.Target != null ? $" (alvo: {Perception.Target.nicknameSync.MyNick})" : "";
+                case BotState.Loot:
+                    return Looting.Target != null ? $" (item: {Looting.Target.Type}, {Vector3.Distance(Looting.Target.Position, Position):0} m)" : "";
+                case BotState.Roam when State == BotState.Escape || Time.time < _escapeRetryAt:
+                    return Time.time < _escapeRetryAt ? $" (fuga em espera {(_escapeRetryAt - Time.time):0} s)" : "";
+                case BotState.Evacuate:
+                    return $" (descontaminação em {LczTimer.SecondsUntilDecontamination():0} s)";
+                default:
+                    return "";
+            }
+        }
+
+        private void Enter(BotState next, string why = null)
         {
             if (Consumables.BusyWithGramophone)
                 Consumables.Cancel(); // o gramofone é só para momentos calmos
@@ -303,7 +323,7 @@ namespace ScpBots.Ai
             }
 
             if (Plugin.Instance.Config.Debug)
-                Logger.Debug($"ScpBots: {Hub.nicknameSync.MyNick} {State} -> {next}", true);
+                Logger.Debug($"ScpBots: {Hub.nicknameSync.MyNick} {State} -> {next}{(why != null ? " (" + why + ")" : DecideWhy(next))}", true);
             State = next;
         }
 
@@ -396,13 +416,13 @@ namespace ScpBots.Ai
                 case BotState.Candy:
                     Combat.EnsureWeaponEquipped();
                     if (!Candy.Tick())
-                        Enter(BotState.Roam);
+                        Enter(BotState.Roam, "SCP-330: " + Candy.LastResult);
                     break;
 
                 case BotState.Upgrade914:
                     Combat.EnsureWeaponEquipped();
                     if (!Scp914.Tick())
-                        Enter(BotState.Roam);
+                        Enter(BotState.Roam, "SCP-914: " + Scp914.LastResult);
                     break;
 
                 case BotState.Loot:
@@ -539,22 +559,34 @@ namespace ScpBots.Ai
             {
                 if (Navigator.Failed)
                 {
+                    string reason = Navigator.FailReason ?? "caminho falhou";
+                    bool keycard = Navigator.FailedForKeycard;
                     Navigator.Clear();
-                    if (++_escapeFails >= 3)
+                    if (keycard)
                     {
+                        // Sem cartão para o checkpoint/portão: refazer a rota só bate na mesma porta.
+                        // Sai para procurar cartão (o loot busca cartões a até 45 m) e tenta a fuga de novo logo.
                         _escapeFails = 0;
-                        _escapeRetryAt = Time.time + 60f;
-                        Enter(BotState.Roam);
+                        _escapeRetryAt = Time.time + 20f;
+                        Enter(BotState.Roam, reason + "; procurando cartão");
                         return;
                     }
+                    if (++_escapeFails >= 5)
+                    {
+                        _escapeFails = 0;
+                        _escapeRetryAt = Time.time + Random.Range(40f, 70f);
+                        Enter(BotState.Roam, reason + "; 5 falhas");
+                        return;
+                    }
+                    _nextEscapePick = Time.time + Random.Range(0.5f, 2f); // bots em bando não recalculam juntos
                 }
                 if (Time.time >= _nextEscapePick)
                 {
                     _nextEscapePick = Time.time + 1f;
                     if (!PickEscapeDestination())
                     {
-                        _escapeRetryAt = Time.time + 60f;
-                        Enter(BotState.Roam);
+                        _escapeRetryAt = Time.time + Random.Range(40f, 70f);
+                        Enter(BotState.Roam, "sem rota até o portão (" + (Navigator.FailReason ?? "elevador/porta bloqueada") + ")");
                         return;
                     }
                 }

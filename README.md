@@ -75,7 +75,7 @@ Não precisa de EXILED nem de outras dependências.
 No console deve aparecer:
 
 ```
-ScpBots 1.0.1 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
+ScpBots 1.0.2 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
 ```
 
 ---
@@ -243,7 +243,7 @@ Desistem se alguém pegar o cartão, se a rota falhar ou se demorar demais. Só 
 
 ### Fuga, descontaminação e elevadores
 
-- **Fuga (Class-D e Cientistas sem algemas):** vão até o elevador de portão mais perto da zona de fuga, sobem à Surface e correm até a saída. O jogo faz a troca: Class-D vira Chaos, Cientista vira MTF. No caminho, só desviam para itens a menos de `escape_loot_distance`. Se o caminho falhar 3 vezes, desistem por 60 s.
+- **Fuga (Class-D e Cientistas sem algemas):** vão até o elevador de portão mais perto da zona de fuga, sobem à Surface e correm até a saída. O jogo faz a troca: Class-D vira Chaos, Cientista vira MTF. No caminho, só desviam para itens a menos de `escape_loot_distance`. Sem cartão para o checkpoint ou o portão, saem para procurar um (a até 45 m) e voltam a tentar a fuga em 20 s. Se o caminho falhar 5 vezes por outro motivo, desistem por 40–70 s.
 - **Descontaminação da LCZ:**
   - Faltando `lcz_evacuate_seconds` (150 s), largam loot, cura e patrulha e vão para o elevador de checkpoint mais próximo. Só lutam se um inimigo aparecer e estiverem armados.
   - Faltando `lcz_panic_seconds` (45 s), ignoram inimigos e só correm.
@@ -290,7 +290,7 @@ Arquivo: `LabAPI/configs/<porta>/ScpBots/config.yml`. Todas as chaves `use_*` v�
 | `lcz_evacuate_seconds` | `150` | Segundos antes da descontaminação em que os bots saem da LCZ e param de entrar nela. |
 | `lcz_panic_seconds` | `45` | Abaixo disso, ignoram inimigos e só correm para sair. |
 | `heal_below_fraction` | `0.6` | Abaixo desta fração da vida, o bot se cura se não houver inimigo à vista. |
-| `debug` | `false` | Loga as trocas de estado da IA. |
+| `debug` | `false` | Loga as trocas de estado da IA com o motivo (alvo, item, porta sem cartão, travado, resultado do SCP-914/330...). |
 
 ---
 
@@ -308,7 +308,7 @@ Idle → Roam ⇄ Loot / Candy / Upgrade914
 
 - **Andar e olhar:** o bot escreve a posição desejada no motor do personagem e o servidor move com colisão, degraus e gravidade; a mira gira a câmera com a velocidade e o erro da dificuldade.
 - **Atirar, recarregar, mirar:** pelo emulador de teclas dos dummies (`DummyActionCollector`), as mesmas ações que um jogador aperta.
-- **Navegação:** grafo próprio de salas e portas (Dijkstra), com ligações de elevador; sem navmesh. Detector de travamento pula, desvia ou troca de destino.
+- **Navegação:** grafo próprio de salas e portas (Dijkstra), com ligações de elevador; sem navmesh. Detector de travamento pula, desvia ou troca de destino; ficar na fila atrás de outro jogador não conta como travado (só depois de ~9 s), então bots em bando não desistem todos juntos.
 - **Ações de jogo** (pegar item, algemar, arremessar, usar item, SCP-914, SCP-330) passam pelo fluxo do próprio servidor, então eventos do LabAPI, permissões e limites continuam valendo.
 
 | Arquivo | Responsabilidade |
@@ -350,7 +350,7 @@ A DLL sai em `ScpBots\bin\Release\net48\ScpBots.dll`. Também dá para definir a
 
 - **Teste em jogo:** compilado contra a versão atual do servidor dedicado, mas ainda não testado num servidor rodando.
 - **Elevadores:** elevador trancado (descontaminação, nuke, admin) é evitado. Se a viagem falhar (travou, trancou ou passaram 45 s), o bot evita esse elevador por 60 s.
-- **Fuga:** na Surface, o bot anda em linha reta do portão até a zona de fuga, desviando com raycasts. Saindo do portão mais longe, pode travar em obstáculos; depois de 3 travadas, desiste por 60 s. Bots algemados não fogem sozinhos.
+- **Fuga:** na Surface, o bot anda em linha reta do portão até a zona de fuga, desviando com raycasts. Saindo do portão mais longe, pode travar em obstáculos; depois de 5 falhas, desiste por 40–70 s. Bots algemados não fogem sozinhos.
 - **Navegação:** por salas e portas, sem navmesh. Em salas com obstáculos no meio, o bot pode travar um pouco.
 - **Granadas:** a mira simula a trajetória sem arrasto nem quicadas. Em corredores com teto baixo, a granada pode bater no teto.
 - **Jailbird:** o empurrão da investida pode não se aplicar a dummies.

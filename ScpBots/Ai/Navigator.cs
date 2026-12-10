@@ -144,7 +144,7 @@ namespace ScpBots.Ai
             if (door != null && !door.IsDestroyed && Flat(door.Position - pos).magnitude <= DoorInteractRange)
             {
                 if (!door.IsOpened && !HandleClosedDoor(door))
-                    return Fail();
+                    return Fail(null); // HandleClosedDoor já deixou o motivo
                 if (door.ExactState < 0.6f)
                 {
                     // Espera a porta abrir; se nunca abrir, o detector de travamento desiste do caminho.
@@ -172,7 +172,7 @@ namespace ScpBots.Ai
             RoomLink link = seg.Elevator;
             ElevatorChamber chamber = link.Chamber;
             if (chamber == null || link.FromDoor == null || link.ToDoor == null)
-                return Fail();
+                return Fail("elevador sumiu");
 
             if (_elevatorSegment != seg)
             {
@@ -180,7 +180,7 @@ namespace ScpBots.Ai
                 _elevatorDeadline = Time.time + ElevatorTimeout;
             }
             if (Time.time > _elevatorDeadline)
-                return FailElevator(chamber);
+                return FailElevator(chamber, "elevador demorou demais");
 
             Vector3 pos = _bot.Position;
             Utils.RelativeBounds bounds = chamber.WorldspaceBounds;
@@ -217,7 +217,7 @@ namespace ScpBots.Ai
             }
 
             if (link.FromDoor.ActiveLocks != 0 && !(chamber.IsReady && chamber.DestinationLevel == link.FromLevel))
-                return FailElevator(chamber); // trancado (descontaminação, nuke, admin...)
+                return FailElevator(chamber, "elevador trancado"); // trancado (descontaminação, nuke, admin...)
 
             if (chamber.IsReady && chamber.DestinationLevel == link.FromLevel)
             {
@@ -255,11 +255,11 @@ namespace ScpBots.Ai
                 chamber.ServerSetDestination(level, false);
         }
 
-        private bool FailElevator(ElevatorChamber chamber)
+        private bool FailElevator(ElevatorChamber chamber, string reason)
         {
             if (chamber != null)
                 _blockedElevators[chamber] = Time.time + 60f;
-            return Fail();
+            return Fail(reason);
         }
 
         private bool ElevatorAllowed(ElevatorChamber chamber)
@@ -346,12 +346,20 @@ namespace ScpBots.Ai
             if (_blockedDoors.TryGetValue(door, out float until) && Time.time < until)
             {
                 // Bloqueada por falta de cartão, mas o bot pegou um que abre: tenta de novo.
-                if (door.Base == null || door.Base.RequiredPermissions.RequiredPermissions == DoorPermissionFlags.None || FindOpener(door.Base) == null)
+                bool cardDoor = door.Base != null && door.Base.RequiredPermissions.RequiredPermissions != DoorPermissionFlags.None;
+                if (!cardDoor || FindOpener(door.Base) == null)
+                {
+                    SetDoorFail(door, cardDoor && !CanPassNow(door.Base));
                     return false;
+                }
                 _blockedDoors.Remove(door);
             }
             if (!Plugin.Instance.Config.OpenDoors)
+            {
+                FailReason = "open_doors desligado";
+                FailedForKeycard = false;
                 return false;
+            }
 
             if (_doorTrying != door)
             {
@@ -371,6 +379,7 @@ namespace ScpBots.Ai
                     // Sem cartão que abra: não adianta insistir. Avisa o loot para procurar um cartão melhor.
                     _blockedDoors[door] = Time.time + 45f;
                     NeedKeycardUntil = Time.time + 90f;
+                    SetDoorFail(door, true);
                     return false;
                 }
                 _bot.Combat.HoldCurrentItem(2f);
@@ -389,6 +398,7 @@ namespace ScpBots.Ai
                 if (_doorTries > 3)
                 {
                     _blockedDoors[door] = Time.time + 45f;
+                    SetDoorFail(door, false);
                     return false;
                 }
                 door.Base.ServerInteract(_bot.Hub, 0);
@@ -445,8 +455,28 @@ namespace ScpBots.Ai
             ResetProgress();
         }
 
-        private bool Fail()
+        /// <summary>Por que o último caminho falhou (para o log de debug e para a IA decidir o que fazer).</summary>
+        public string FailReason { get; private set; }
+
+        /// <summary>O último caminho falhou numa porta que nenhum cartão do bot abre.</summary>
+        public bool FailedForKeycard { get; private set; }
+
+        private bool CanPassNow(DoorVariant dv) => dv.RequiredPermissions.CheckPermissions(_bot.Hub, dv, out _);
+
+        private void SetDoorFail(Door door, bool keycard)
         {
+            string name = door.Base != null ? door.Base.name : "porta";
+            FailReason = keycard ? $"sem cartão para {name}" : $"porta não abre: {name}";
+            FailedForKeycard = keycard;
+        }
+
+        private bool Fail(string reason = null)
+        {
+            if (reason != null)
+            {
+                FailReason = reason;
+                FailedForKeycard = false;
+            }
             Failed = true;
             _segments.Clear();
             _index = 0;
@@ -455,13 +485,27 @@ namespace ScpBots.Ai
             return false;
         }
 
+        private int _crowdCount;
+
         private void CheckStuck()
         {
             if (Time.time < _progressCheckAt)
                 return;
 
             float moved = Flat(_bot.Position - _progressAnchor).magnitude;
-            if (moved < 0.35f)
+            if (moved < 0.35f && BlockedByPlayer())
+            {
+                // Fila atrás de outro jogador (bots em bando numa porta ou corredor): desvia um pouco,
+                // mas não conta como travado. Antes, o bando inteiro desistia do caminho junto.
+                _sidestepDir = Quaternion.Euler(0f, Random.value < 0.5f ? 70f : -70f, 0f) * Flat(_bot.transform.forward);
+                _sidestepUntil = Time.time + 0.4f;
+                if (++_crowdCount >= 7)
+                {
+                    _crowdCount = 0;
+                    Fail("bloqueado por outro jogador");
+                }
+            }
+            else if (moved < 0.35f)
             {
                 _stuckCount++;
                 _bot.Jump();
@@ -471,12 +515,13 @@ namespace ScpBots.Ai
                 if (_stuckCount >= 4)
                 {
                     _stuckCount = 0;
-                    Fail();
+                    Fail("travado");
                 }
             }
             else
             {
                 _stuckCount = 0;
+                _crowdCount = 0;
             }
             ResetProgress();
         }
@@ -484,7 +529,23 @@ namespace ScpBots.Ai
         private void ResetProgress()
         {
             _progressAnchor = _bot.Position;
-            _progressCheckAt = Time.time + 1.3f;
+            _progressCheckAt = Time.time + Random.Range(1.1f, 1.6f); // aleatório: bots em bando não falham todos juntos
+        }
+
+        /// <summary>Outro jogador vivo colado na frente do bot (até 1,3 m, na direção do caminho).</summary>
+        private bool BlockedByPlayer()
+        {
+            Vector3 pos = _bot.Position;
+            Vector3 ahead = HasPath ? Flat(_segments[_index].Point - pos).normalized : Flat(_bot.transform.forward).normalized;
+            foreach (Player p in Player.List)
+            {
+                if (p == null || p.ReferenceHub == _bot.Hub || !p.IsAlive)
+                    continue;
+                Vector3 to = Flat(p.Position - pos);
+                if (to.magnitude < 1.3f && Mathf.Abs(p.Position.y - pos.y) < 1.5f && Vector3.Dot(to.normalized, ahead) > 0.3f)
+                    return true;
+            }
+            return false;
         }
 
         private int WeightFor(Room room)

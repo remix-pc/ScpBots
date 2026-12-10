@@ -39,6 +39,8 @@ namespace ScpBots.Ai
         {
             _phase = Phase.None;
             _cardSerial = 0;
+            if (_user == this)
+                _user = null;
         }
 
         /// <summary>
@@ -55,10 +57,14 @@ namespace ScpBots.Ai
                 return false;
             if (Vector3.Distance(Machine.IntakeChamber.position, _bot.Position) > maxDistance)
                 return false;
+            // Um bot por vez: dois bots largando cartões e girando o botão juntos se atrapalham.
+            if (_user != null && _user != this && _user._phase != Phase.None && _user._bot.Player != null && _user._bot.Player.IsAlive)
+                return false;
             Item card = BestCard();
             if (card == null || Looting.KeycardRank(card.Type) >= 6)
                 return false;
 
+            _user = this;
             _cardSerial = card.Serial;
             _phase = Phase.GoIntake;
             _deadline = Time.time + 60f;
@@ -77,7 +83,7 @@ namespace ScpBots.Ai
         {
             Scp914Controller m = Machine;
             if (m == null || Time.time > _deadline)
-                return Done(120f);
+                return Done(120f, m == null ? "SCP-914 não existe" : "demorou demais");
 
             switch (_phase)
             {
@@ -85,7 +91,7 @@ namespace ScpBots.Ai
                 {
                     Item card = _bot.Player.Items.FirstOrDefault(i => i.Serial == _cardSerial);
                     if (card == null || m.IsUpgrading)
-                        return Done(60f);
+                        return Done(60f, card == null ? "cartão não está mais no inventário" : "máquina ocupada");
                     if (!WalkTo(m.IntakeChamber.position, 0.7f))
                         return true;
                     _bot.Hub.inventory.ServerDropItem(_cardSerial);
@@ -95,16 +101,16 @@ namespace ScpBots.Ai
 
                 case Phase.GoPanel:
                     if (!CardInIntake(m))
-                        return Done(60f); // alguém pegou o cartão
+                        return Done(60f, "cartão saiu da câmara de entrada");
                     if (!InteractableCollider.TryGetCollider(m, (byte)Scp914InteractCode.ChangeMode, out InteractableCollider knob))
-                        return Done(300f);
+                        return Done(300f, "painel do SCP-914 não encontrado");
                     if (WalkTo(knob.transform.position, 1.4f))
                         _phase = Phase.SetKnob;
                     return true;
 
                 case Phase.SetKnob:
                     if (!CardInIntake(m))
-                        return Done(60f);
+                        return Done(60f, "cartão saiu da câmara de entrada");
                     _bot.Navigator.Stop();
                     if (Time.time < _nextAction || m.RemainingCooldown > 0f)
                         return true;
@@ -136,10 +142,10 @@ namespace ScpBots.Ai
                 case Phase.GoOutput:
                     // Chegando perto da saída, o loot normal vê o cartão melhor e pega (prioridade de cartão melhor).
                     if (WalkTo(m.OutputChamber.position, 2f))
-                        return Done(240f);
+                        return Done(240f, "terminou, cartão na saída");
                     return true;
             }
-            return Done(60f);
+            return Done(60f, "fase inválida");
         }
 
         /// <summary>O bot não está dentro da câmara de entrada (senão seria levado junto).</summary>
@@ -173,7 +179,7 @@ namespace ScpBots.Ai
             {
                 if (_bot.Navigator.Failed || !_bot.Navigator.SetDestination(point))
                 {
-                    Done(120f);
+                    Done(120f, "rota falhou: " + (_bot.Navigator.FailReason ?? "sem caminho"));
                     return false;
                 }
             }
@@ -181,8 +187,16 @@ namespace ScpBots.Ai
             return false;
         }
 
-        private bool Done(float retry)
+        /// <summary>Como terminou a última tentativa (para o log de debug).</summary>
+        public string LastResult { get; private set; }
+
+        private static Scp914Use _user;
+
+        private bool Done(float retry, string result)
         {
+            LastResult = result;
+            if (_user == this)
+                _user = null;
             _retryAt = Time.time + retry;
             _phase = Phase.None;
             _cardSerial = 0;
