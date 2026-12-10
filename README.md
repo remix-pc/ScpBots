@@ -75,7 +75,7 @@ Não precisa de EXILED nem de outras dependências.
 No console deve aparecer:
 
 ```
-ScpBots 1.0.0 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
+ScpBots 1.0.1 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
 ```
 
 ---
