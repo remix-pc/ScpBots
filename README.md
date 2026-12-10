@@ -76,7 +76,7 @@ Não precisa de EXILED nem de outras dependências.
 No console deve aparecer:
 
 ```
-ScpBots 1.1.1 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
+ScpBots 1.1.2 habilitado. Comandos (RA/console): bot_add, bot_kick, bot_quota, bot_difficulty, bot_list
 ```
 
 ---
@@ -153,7 +153,7 @@ Com `play_as_scp: true` (padrão), o sorteio do round pode dar SCP a um bot, com
 | **SCP-173** | Anda quando ninguém olha (o jogo trava o movimento). Quebra o pescoço a ~1,5 m com o alvo na mira. Observado e com o alvo a até ~8 m, faz **blink** mirando nos pés do alvo (mata se cair em cima). Com 2+ observadores, liga o **Breakneck** para blinks mais longos. |
 | **SCP-049** | Toca o alvo a ~1,7 m. Usa o **Sense** em humano visto a 4–20 m. Sem alvo, vai até corpos humanos recentes (até 16 s, 30 m) e **reanima**, criando zumbis. |
 | **SCP-049-2** | Persegue correndo e ataca de perto. Sem alvo e ferido, **come** um corpo humano perto para recuperar vida. |
-| **SCP-096** | Calmo, só anda (fica furioso pelo próprio jogo quando alguém olha o rosto). Furioso, persegue só os alvos dele, sabendo onde estão mesmo sem ver, com **Charge** em linha reta a 4–12 m e ataque de perto. |
+| **SCP-096** | Calmo, só anda. Quando alguém olha o rosto, para e segura **R** para começar a fúria (no jogo atual a fúria não começa sozinha). Furioso, persegue só os alvos dele, sabendo onde estão mesmo sem ver, com **Charge** em linha reta a 4–12 m e ataque de perto. |
 | **SCP-106** | Ataca de perto (leva para a Pocket Dimension). Usa o **Stalk** para chegar afundado em alvo a 18 m ou mais e para fugir com menos de 30% de vida; sobe perto do alvo ou quando a vida volta. |
 | **SCP-939** | Garra de perto. **Investida** focado, com o alvo a 4–9 m e caminho livre. **Nuvem amnésica** ao achar 2+ humanos a até 10 m (no máximo a cada 30 s). |
 | **SCP-3114** | Tapa de perto. **Estrangula** humano sozinho (ninguém a 8 m) que está de costas. |

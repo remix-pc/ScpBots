@@ -42,6 +42,44 @@ namespace ScpBots.Ai.Scp
 
         public override bool Knows(ReferenceHub target) => true; // alvo do 096: o jogo mostra onde está
 
+        private const string RageCycle = "Scp096RageCycleAbility";
+        private float _releaseRageAt;
+
+        /// <summary>Calmo (nem furioso, nem chorando, nem se acalmando).</summary>
+        private bool Docile
+        {
+            get
+            {
+                Scp096RageManager rage = Sub<Scp096RageManager>();
+                Scp096TargetsTracker tracker = Sub<Scp096TargetsTracker>();
+                return rage != null && tracker != null && !rage.IsEnragedOrDistressed && tracker.CanReceiveTargets;
+            }
+        }
+
+        public override void PreTick()
+        {
+            // Nunca segurar R fora do estado calmo: furioso, segurar R por 0,4 s ENCERRA a fúria.
+            if (IsHeld(RageCycle, "Reload") && (Time.time >= _releaseRageAt || !Docile))
+                Release(RageCycle, "Reload");
+        }
+
+        public override string IdleReason => "alguém viu o rosto: ativando a fúria";
+
+        /// <summary>
+        /// No jogo atual, olhar o rosto do 096 só marca a pessoa como alvo e abre uma janela de ~10 s; quem começa a
+        /// fúria é o jogador do 096 segurando R (Scp096RageCycleAbility) por 0,4 s. Sem isso, os alvos expiram.
+        /// </summary>
+        public override bool Idle()
+        {
+            Scp096TargetsTracker tracker = Sub<Scp096TargetsTracker>();
+            if (tracker == null || tracker.Targets.Count == 0 || !Docile)
+                return false;
+            Bot.Navigator.Stop();
+            if (!IsHeld(RageCycle, "Reload") && Hold(RageCycle, "Reload"))
+                _releaseRageAt = Time.time + 0.8f;
+            return true;
+        }
+
         public override void Engage(ReferenceHub target, float dist)
         {
             Aim(target, 2.5f);
