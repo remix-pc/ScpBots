@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using InventorySystem;
 using InventorySystem.Items.Pickups;
 using InventorySystem.Searching;
 using LabApi.Features.Wrappers;
@@ -16,6 +17,7 @@ namespace ScpBots.Ai
     public sealed class Looting
     {
         private const float PickupRange = 1.6f;
+        private const float NeedCardRadius = 45f;
 
         private readonly BotController _bot;
         private readonly Dictionary<ushort, float> _ignored = new Dictionary<ushort, float>();
@@ -52,6 +54,7 @@ namespace ScpBots.Ai
             Vector3 eye = _bot.EyePosition;
             Vector3 pos = _bot.Position;
             float radius = Plugin.Instance.Config.LootRadius;
+            bool needCard = _bot.Navigator.NeedsKeycard;
             Pickup best = null;
             float bestScore = 0f;
 
@@ -61,7 +64,10 @@ namespace ScpBots.Ai
                     continue;
                 Vector3 pp = pickup.Position;
                 float dist = Vector3.Distance(pos, pp);
-                if (dist > radius || Mathf.Abs(pp.y - pos.y) > 2.5f)
+                // Precisando de cartão (porta que nenhum cartão abre): busca cartões bem mais longe e sem precisar ver,
+                // o Navigator monta o caminho por salas até lá.
+                bool wantedCard = needCard && KeycardRank(pickup.Type) > 0;
+                if (dist > (wantedCard ? NeedCardRadius : radius) || Mathf.Abs(pp.y - pos.y) > (wantedCard ? 6f : 2.5f))
                     continue;
                 float score = Score(pickup);
                 if (score <= 0f)
@@ -69,7 +75,7 @@ namespace ScpBots.Ai
                 score -= dist * 1.5f;
                 if (score <= bestScore)
                     continue;
-                if (!Perception.HasLineOfSight(eye, pp + Vector3.up * 0.15f))
+                if (!wantedCard && !Perception.HasLineOfSight(eye, pp + Vector3.up * 0.15f))
                     continue;
                 best = pickup;
                 bestScore = score;
@@ -78,7 +84,7 @@ namespace ScpBots.Ai
             if (best != null)
             {
                 Target = best;
-                _giveUpAt = Time.time + 15f;
+                _giveUpAt = Time.time + (KeycardRank(best.Type) > 0 && needCard ? 40f : 15f);
                 // O caminho até o item é montado no Tick, só se o bot escolher o estado Loot.
             }
             return best != null;
@@ -120,6 +126,8 @@ namespace ScpBots.Ai
             _bot.LookAt(itemPos, _bot.Profile.TurnSpeed);
 
             ItemPickupBase pickupBase = Target.Base;
+            if (_completor == null && KeycardRank(Target.Type) > 0 && _bot.Player.IsInventoryFull)
+                DropWorstCard();
             if (_completor == null)
             {
                 SearchCoordinator sc = _bot.Hub.searchCoordinator;
@@ -152,6 +160,16 @@ namespace ScpBots.Ai
                 _bot.Navigator.Clear();
             Target = null;
             _completor = null;
+        }
+
+        /// <summary>Inventário cheio e um cartão melhor no chão: larga o pior cartão para caber o novo.</summary>
+        private void DropWorstCard()
+        {
+            Item worst = _bot.Player.Items.Where(i => KeycardRank(i.Type) > 0).OrderBy(i => KeycardRank(i.Type)).FirstOrDefault();
+            if (worst == null)
+                return;
+            Ignore(worst.Serial, 120f); // não pegar de volta o cartão largado
+            _bot.Hub.inventory.ServerDropItem(worst.Serial);
         }
 
         private void Ignore(ushort serial, float seconds) => _ignored[serial] = Time.time + seconds;
@@ -298,7 +316,15 @@ namespace ScpBots.Ai
 
             int card = KeycardRank(type);
             if (card > 0)
-                return !full && card > player.Items.Max(i => (int?)KeycardRank(i.Type)).GetValueOrDefault() ? 40f + card : 0f;
+            {
+                int owned = player.Items.Max(i => (int?)KeycardRank(i.Type)).GetValueOrDefault();
+                if (card <= owned)
+                    return 0f;
+                // Inventário cheio: só vale se já tem um cartão pior para largar no lugar (troca na hora da busca).
+                if (full && owned == 0)
+                    return 0f;
+                return (_bot.Navigator.NeedsKeycard ? 95f : 40f) + card;
+            }
 
             return 0f;
         }

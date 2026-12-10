@@ -244,7 +244,8 @@ namespace ScpBots.Ai
                 // Quem pode escapar (Class-D/Cientista) só desvia para itens bem perto; o resto pega tudo que achar.
                 bool escape = WantsToEscape();
                 bool loot = Looting.FindTarget()
-                            && (!escape || Vector3.Distance(Looting.Target.Position, Position) <= Plugin.Instance.Config.EscapeLootDistance);
+                            && (!escape || Vector3.Distance(Looting.Target.Position, Position) <= Plugin.Instance.Config.EscapeLootDistance
+                                || (Navigator.NeedsKeycard && Looting.KeycardRank(Looting.Target.Type) > 0)); // o cartão que falta para passar
                 // SCP-330: quem vai fugir só desvia se o pote estiver bem perto.
                 bool candy = !loot && Candy.WantsCandy(_avoidLcz, escape ? 25f : 60f);
                 bool upgrade = !loot && !candy && Scp914.Wants(_avoidLcz, escape ? 40f : 80f);

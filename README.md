@@ -144,7 +144,8 @@ A dificuldade também muda a chance de usar granadas e a investida do Jailbird (
 - Fazem strafe e atiram em rajadas; o erro de mira e o tempo de reação dependem da dificuldade.
 - Recuam para recarregar e perseguem a última posição vista do inimigo.
 - Fogem se estiverem desarmados.
-- Abrem portas se tiverem o cartão.
+- **Portas e checkpoints:** como no jogo o cartão só vale na mão, o bot saca o cartão que abre a porta, interage e volta para a arma. Portas internas de checkpoint são ignoradas, e o bot sempre usa o checkpoint em si.
+- **Procuram cartão quando precisam:** se acham uma porta que nenhum cartão deles abre, procuram por 90 s um cartão melhor a até 45 m, mesmo sem vê-lo e mesmo durante a fuga. Quando pegam um que abre, tentam a porta de novo.
 - Escolhem a melhor arma por nível (pistola → submetralhadora → fuzil → FR-MG-0/SCP-127) e trocam quando a atual fica sem munição.
 
 ### Armas especiais
@@ -228,7 +229,7 @@ Desistem se alguém pegar o cartão, se a rota falhar ou se demorar demais. Só 
 ### Loot e armadura
 
 - **Pegam itens do chão** pelo fluxo de busca do próprio jogo: respeitam o tempo de busca e os limites do inventário, e outros plugins podem cancelar a busca pelos eventos do LabAPI.
-- **Prioridade:** arma melhor, armadura, remédio, munição da arma que carregam e cartão melhor. Itens especiais (Micro-HID, Disruptor, Jailbird, itens SCP) têm peso próprio e são pegos um por vez.
+- **Prioridade:** arma melhor, armadura, remédio, munição da arma que carregam e cartão melhor. Com o inventário cheio, trocam o pior cartão por um melhor. Itens especiais (Micro-HID, Disruptor, Jailbird, itens SCP) têm peso próprio e são pegos um por vez.
 - **Armadura:**
   - Sem armadura, pegam a primeira que acharem, com prioridade alta.
   - Com armadura, trocam só por uma melhor (leve → combate → pesada). O jogo solta a antiga no chão, então a troca funciona mesmo com o inventário cheio.

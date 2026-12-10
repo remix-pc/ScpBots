@@ -83,9 +83,14 @@ namespace ScpBots.Ai
         /// <summary>Depois de jogar uma granada: volta para a arma rápido.</summary>
         public void ForceWeaponSwitchSoon() => _nextSwitch = Time.time + 0.4f;
 
+        private float _holdUntil;
+
+        /// <summary>Não troca para a arma por alguns segundos (ex.: cartão na mão para abrir uma porta).</summary>
+        public void HoldCurrentItem(float seconds) => _holdUntil = Time.time + seconds;
+
         public void EnsureWeaponEquipped()
         {
-            if (Time.time < _nextSwitch)
+            if (Time.time < _nextSwitch || Time.time < _holdUntil)
                 return;
             FirearmItem best = BestFirearm();
             if (best == null)

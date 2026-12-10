@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using Interactables.Interobjects;
+using Interactables.Interobjects.DoorUtils;
+using InventorySystem.Items;
+using CheckpointDoor = Interactables.Interobjects.CheckpointDoor;
 using LabApi.Features.Wrappers;
 using MapGeneration;
 using PlayerRoles.FirstPersonControl;
@@ -341,7 +344,12 @@ namespace ScpBots.Ai
         private bool HandleClosedDoor(Door door)
         {
             if (_blockedDoors.TryGetValue(door, out float until) && Time.time < until)
-                return false;
+            {
+                // Bloqueada por falta de cartão, mas o bot pegou um que abre: tenta de novo.
+                if (door.Base == null || door.Base.RequiredPermissions.RequiredPermissions == DoorPermissionFlags.None || FindOpener(door.Base) == null)
+                    return false;
+                _blockedDoors.Remove(door);
+            }
             if (!Plugin.Instance.Config.OpenDoors)
                 return false;
 
@@ -349,6 +357,29 @@ namespace ScpBots.Ai
             {
                 _doorTrying = door;
                 _doorTries = 0;
+            }
+
+            // O jogo só confere o cartão que está NA MÃO (DoorPermissionsPolicy usa inventory.CurInstance).
+            // O bot anda com a arma na mão, então saca o cartão certo antes de interagir.
+            DoorVariant dv = door.Base;
+            if (dv.RequiredPermissions.RequiredPermissions != DoorPermissionFlags.None
+                && !dv.RequiredPermissions.CheckPermissions(_bot.Hub, dv, out _))
+            {
+                ItemBase opener = FindOpener(dv);
+                if (opener == null)
+                {
+                    // Sem cartão que abra: não adianta insistir. Avisa o loot para procurar um cartão melhor.
+                    _blockedDoors[door] = Time.time + 45f;
+                    NeedKeycardUntil = Time.time + 90f;
+                    return false;
+                }
+                _bot.Combat.HoldCurrentItem(2f);
+                if (_bot.Hub.inventory.CurItem.SerialNumber != opener.ItemSerial)
+                {
+                    _bot.Hub.inventory.ServerSelectItem(opener.ItemSerial);
+                    _nextDoorInteract = Mathf.Max(_nextDoorInteract, Time.time + 0.35f);
+                    return true;
+                }
             }
 
             if (Time.time >= _nextDoorInteract)
@@ -363,6 +394,46 @@ namespace ScpBots.Ai
                 door.Base.ServerInteract(_bot.Hub, 0);
             }
             return true;
+        }
+
+        /// <summary>Até quando o bot sabe que precisa de um cartão melhor (achou uma porta que nenhum cartão dele abre).</summary>
+        public float NeedKeycardUntil { get; private set; }
+
+        public bool NeedsKeycard => Time.time < NeedKeycardUntil;
+
+        /// <summary>Item do inventário (cartão) que dá a permissão que a porta pede, ou null.</summary>
+        private ItemBase FindOpener(DoorVariant dv)
+        {
+            foreach (ItemBase item in _bot.Hub.inventory.UserInventory.Items.Values)
+            {
+                if (item is IDoorPermissionProvider provider && dv.RequiredPermissions.CheckPermissions(provider, dv, out _))
+                    return item;
+            }
+            return null;
+        }
+
+        private static readonly HashSet<DoorVariant> _subDoors = new HashSet<DoorVariant>();
+        private static int _subDoorsSource = -1;
+
+        /// <summary>
+        /// Portas internas de um checkpoint (as folhas que o CheckpointDoor controla). Interagir com elas não abre o
+        /// checkpoint: o certo é o próprio CheckpointDoor.
+        /// </summary>
+        private static bool IsCheckpointSubDoor(DoorVariant dv)
+        {
+            if (_subDoorsSource != DoorVariant.AllDoors.Count)
+            {
+                _subDoors.Clear();
+                foreach (DoorVariant d in DoorVariant.AllDoors)
+                {
+                    if (d is CheckpointDoor cp && cp.SubDoors != null)
+                        foreach (DoorVariant sub in cp.SubDoors)
+                            if (sub != null)
+                                _subDoors.Add(sub);
+                }
+                _subDoorsSource = DoorVariant.AllDoors.Count;
+            }
+            return _subDoors.Contains(dv);
         }
 
         private void Advance()
@@ -431,7 +502,7 @@ namespace ScpBots.Ai
             Door best = null;
             foreach (Door door in a.Doors)
             {
-                if (door.IsDestroyed)
+                if (door.IsDestroyed || door.Base == null || IsCheckpointSubDoor(door.Base))
                     continue;
                 Room[] rooms = door.Rooms;
                 if (rooms != null && rooms.Contains(b))
